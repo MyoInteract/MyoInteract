@@ -31,14 +31,14 @@ jobs:
     env:
       MUJOCO_REQUIREMENT: ${{ matrix.mujoco == 'latest' && 'mujoco>=3.11,<4' || format('mujoco=={0}', matrix.mujoco) }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - uses: astral-sh/setup-uv@v4
+      - uses: astral-sh/setup-uv@v10
       - name: Install CPU Studio without training extras
         run: |
           uv venv
@@ -75,14 +75,14 @@ jobs:
       MUJOCO_GL: glfw
       MYOINTERACT_LOGGER: tensorboard
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - uses: astral-sh/setup-uv@v4
+      - uses: astral-sh/setup-uv@v10
       - name: Install native CPU stack
         run: |
           uv venv
