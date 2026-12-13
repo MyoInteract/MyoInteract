@@ -319,6 +319,57 @@ _BILATERAL_DIGIT_ROOTS = (
 )
 _myotorso_arms_spec_cache: dict[str, mujoco.MjSpec] = {}
 _myoarm_hand_muscles_cache: frozenset[str] | None = None
+_SYNTHETIC_NECK_JOINTS = frozenset({"neck_rotation", "neck_flexion", "neck_bending"})
+_MYOTORSO_KEPT_BASE_MUSCLES = frozenset(
+    _MYOARM_NOHAND_KEPT_MUSCLES
+    | {
+        # Subdivided rotator-cuff and cervical muscles introduced in myo-sim >= 0.3.0.
+        "SUPSP1",
+        "SUPSP2",
+        "INFSP1",
+        "INFSP2",
+        "SUBSC1",
+        "SUBSC2",
+        "SUBSC3",
+        "stern_mast",
+        "cleid_mast",
+        "cleid_occ",
+        "splen_cap_sklthx",
+        "semi_cap_sklthx",
+        "rectcap_post_maj",
+    }
+)
+
+
+def _strip_side_suffix(name: str) -> str:
+    if name.endswith(("_r", "_l")):
+        return name[:-2]
+    return name
+
+
+def _has_anatomical_cervical_joints(spec: mujoco.MjSpec) -> bool:
+    def _subtree_joints(root: mujoco.MjsBody) -> list[str]:
+        names = [j.name for j in root.joints]
+        for child in root.bodies:
+            names.extend(_subtree_joints(child))
+        return names
+
+    cervical_roots = [
+        b
+        for b in (
+            spec.body("head_attach"),
+            spec.body("neck"),
+            spec.body("cervical_spine"),
+            spec.body("head"),
+        )
+        if b is not None
+    ]
+    seen: set[str] = set()
+    for root in cervical_roots:
+        for jname in _subtree_joints(root):
+            if jname and jname not in _SYNTHETIC_NECK_JOINTS:
+                seen.add(jname)
+    return bool(seen)
 
 
 def _set_poly_or_scalar(obj: object, attr: str, value: float) -> None:
@@ -340,7 +391,20 @@ def unlock_cervical_head_joints(
     kp: float = 25.0,
     kv: float = 2.0,
 ) -> mujoco.MjSpec:
-    """Unlock cervical degrees of freedom on ``neck`` and ``head`` in place."""
+    """Unlock cervical degrees of freedom on ``neck`` and ``head`` in place.
+
+    On ``myo-sim >= 0.3.0`` specs whose cervical chain already exposes anatomical
+    joints/muscles, preserves those native cervical degrees of freedom untouched.
+    """
+    if stiffness < 0.0 or damping < 0.0 or armature < 0.0:
+        raise ValueError("stiffness, damping, and armature must be non-negative")
+    if add_actuators and (kp <= 0.0 or kv < 0.0):
+        raise ValueError(
+            "kp must be positive and kv non-negative when add_actuators=True"
+        )
+    if _has_anatomical_cervical_joints(spec):
+        return spec
+
     try:
         from myo_sim.build.head import unlock_head_joints  # type: ignore[import-not-found]
     except ImportError:
@@ -356,13 +420,6 @@ def unlock_cervical_head_joints(
             add_actuators=add_actuators,
             kp=kp,
             kv=kv,
-        )
-
-    if stiffness < 0.0 or damping < 0.0 or armature < 0.0:
-        raise ValueError("stiffness, damping, and armature must be non-negative")
-    if add_actuators and (kp <= 0.0 or kv < 0.0):
-        raise ValueError(
-            "kp must be positive and kv non-negative when add_actuators=True"
         )
 
     neck = spec.body("neck")
@@ -504,17 +561,24 @@ def attach_head_ocular_rig(
     return spec
 
 
+def _hand_muscle_names_from_arm_actuators(
+    arm_actuator_names: set[str] | frozenset[str],
+) -> frozenset[str]:
+    expanded: set[str] = set()
+    for act in arm_actuator_names:
+        base = _strip_side_suffix(act)
+        if base in _MYOTORSO_KEPT_BASE_MUSCLES:
+            continue
+        expanded.update((act, base, f"{base}_r", f"{base}_l"))
+    return frozenset(expanded)
+
+
 def _bilateral_hand_muscle_names() -> frozenset[str]:
     global _myoarm_hand_muscles_cache
     if _myoarm_hand_muscles_cache is None:
         arm_model = myo_sim.load_spec("myoarm_r").compile()
         right_acts = {arm_model.actuator(i).name for i in range(arm_model.nu)}
-        right_hand = right_acts - _MYOARM_NOHAND_KEPT_MUSCLES
-        _myoarm_hand_muscles_cache = frozenset(
-            right_hand
-            | {f"{n}_l" for n in right_hand}
-            | {n.replace("_r", "_l") for n in right_hand}
-        )
+        _myoarm_hand_muscles_cache = _hand_muscle_names_from_arm_actuators(right_acts)
     return _myoarm_hand_muscles_cache
 
 

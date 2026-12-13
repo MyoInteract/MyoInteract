@@ -245,3 +245,60 @@ def test_dual_acuity_vision_config_validation() -> None:
         DualAcuityVisionConfig(fov_ratio=1.5)
     with pytest.raises(ValueError, match="at least one of use_rgb or use_depth"):
         DualAcuityVisionConfig(use_rgb=False, use_depth=False)
+
+
+def test_myo_sim_v03_subdivided_cuff_and_anatomical_cervical_compat() -> None:
+    from myoInteract.body_models import (
+        _hand_muscle_names_from_arm_actuators,
+        unlock_cervical_head_joints,
+    )
+
+    # Simulate myo-sim >= 0.3.0 suffixed actuators: subdivided rotator cuff + cervical + hand.
+    v03_actuators = {
+        "DELT1_r",
+        "SUPSP1_r",
+        "SUPSP2_r",
+        "INFSP1_r",
+        "INFSP2_r",
+        "SUBSC1_r",
+        "SUBSC2_r",
+        "SUBSC3_r",
+        "BIClong_r",
+        "stern_mast_r",
+        "splen_cap_sklthx_r",
+        "FDS2_r",
+        "EIP_r",
+    }
+    pruned = _hand_muscle_names_from_arm_actuators(v03_actuators)
+    assert "FDS2_r" in pruned and "FDS2_l" in pruned
+    assert "EIP_r" in pruned and "EIP_l" in pruned
+    for kept in (
+        "DELT1_r",
+        "SUPSP1_r",
+        "SUPSP2_r",
+        "INFSP1_r",
+        "SUBSC3_r",
+        "BIClong_r",
+        "stern_mast_r",
+        "splen_cap_sklthx_r",
+        "SUPSP1_l",
+        "stern_mast_l",
+    ):
+        assert kept not in pruned
+
+    # When a v0.3+ spec already defines anatomical cervical joints, unlock_cervical_head_joints
+    # preserves them instead of injecting duplicate synthetic hinges.
+    v03_cervical_spec = mujoco.MjSpec.from_string(
+        "<mujoco><worldbody>"
+        '<body name="neck" pos="0 0 1">'
+        '<joint name="c7_c6_FE" type="hinge" axis="0 0 1" limited="true" range="-0.5 0.5"/>'
+        '<geom size="0.04" mass="1"/>'
+        '<body name="head" pos="0 0 0.2">'
+        '<joint name="c1_head_FE" type="hinge" axis="0 0 1" limited="true" range="-0.5 0.5"/>'
+        '<geom size="0.08" mass="4"/>'
+        "</body></body></worldbody></mujoco>"
+    )
+    unlock_cervical_head_joints(v03_cervical_spec, add_actuators=True)
+    joint_names = {j.name for j in v03_cervical_spec.joints}
+    assert joint_names == {"c7_c6_FE", "c1_head_FE"}
+    assert len(list(v03_cervical_spec.actuators)) == 0
