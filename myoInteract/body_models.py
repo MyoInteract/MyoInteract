@@ -354,22 +354,13 @@ def _has_anatomical_cervical_joints(spec: mujoco.MjSpec) -> bool:
             names.extend(_subtree_joints(child))
         return names
 
-    cervical_roots = [
-        b
-        for b in (
-            spec.body("head_attach"),
-            spec.body("neck"),
-            spec.body("cervical_spine"),
-            spec.body("head"),
-        )
-        if b is not None
-    ]
-    seen: set[str] = set()
-    for root in cervical_roots:
-        for jname in _subtree_joints(root):
-            if jname and jname not in _SYNTHETIC_NECK_JOINTS:
-                seen.add(jname)
-    return bool(seen)
+    neck = spec.body("neck")
+    if neck is not None:
+        joint_names = _subtree_joints(neck)
+    else:
+        head = spec.body("head")
+        joint_names = [j.name for j in head.joints] if head is not None else []
+    return any(jname and jname not in _SYNTHETIC_NECK_JOINTS for jname in joint_names)
 
 
 def _set_poly_or_scalar(obj: object, attr: str, value: float) -> None:
