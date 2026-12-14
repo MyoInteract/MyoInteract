@@ -593,7 +593,7 @@ def gradio_json_to_overrides(cfg: dict) -> list[str]:
                 f"env.task_config.targets.target_{i}.position="
                 f"[[{px[0]},{py[0]},{pz[0]}],[{px[1]},{py[1]},{pz[1]}]]",
                 f"env.task_config.targets.target_{i}.size="
-                f"[[{0.5*sx[0]},{0.5*sy[0]},{half_t[0]}],[{0.5*sx[1]},{0.5*sy[1]},{half_t[1]}]]",
+                f"[[{0.5 * sx[0]},{0.5 * sy[0]},{half_t[0]}],[{0.5 * sx[1]},{0.5 * sy[1]},{half_t[1]}]]",
                 f"env.task_config.targets.target_{i}.min_touch_force={b.get('min_touch_force', 1.0)}",
                 f"env.task_config.targets.target_{i}.euler=[{euler[0]},{euler[1]},{euler[2]}]",
                 f"env.task_config.targets.target_{i}.rgb=[{rgb[0]},{rgb[1]},{rgb[2]}]",
@@ -743,7 +743,7 @@ def training_config_to_labelled_dict(config_dict: dict) -> dict:
     }
 
     def _rgb_str(rgb):
-        return f"rgba({rgb[0]*255:.1f},{rgb[1]*255:.1f},{rgb[2]*255:.1f},1)"
+        return f"rgba({rgb[0] * 255:.1f},{rgb[1] * 255:.1f},{rgb[2] * 255:.1f},1)"
 
     def _parse_target(t: dict):
         # Saved training configs identify target type via ``name``
@@ -823,7 +823,11 @@ def training_config_to_labelled_dict(config_dict: dict) -> dict:
             radio, box_p, sph_p = _parse_target(t)
         else:
             radio, box_p, sph_p = "Sphere", dict(_DEF_BOX), dict(_DEF_SPHERE)
-        target_dicts[f"target_{i+1}"] = {"radio": radio, "box": box_p, "sphere": sph_p}
+        target_dicts[f"target_{i + 1}"] = {
+            "radio": radio,
+            "box": box_p,
+            "sphere": sph_p,
+        }
 
     return {
         "rl": rl_dict,

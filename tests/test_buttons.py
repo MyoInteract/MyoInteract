@@ -57,7 +57,7 @@ def test_fast_fingertip_stays_out_of_the_button() -> None:
             deepest, -mujoco.mj_geomDistance(model, data, tip, pad, 0.05, fromto)
         )
         force = max(force, float(data.sensor("sensor_target_0").data[0]))
-    assert (
-        deepest < 0.004
-    ), f"the fingertip sank {1000 * deepest:.1f} mm into the button"
+    assert deepest < 0.004, (
+        f"the fingertip sank {1000 * deepest:.1f} mm into the button"
+    )
     assert force > 1.0  # and the press was sensed

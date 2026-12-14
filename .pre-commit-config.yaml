@@ -1,15 +1,16 @@
+default_stages: [pre-commit]
 # Vendored libraries, third-party model assets and generated example data stay as they are.
 exclude: ^(myoInteract/studio/static/vendor/|myo_user/simhive/|myoInteract/studio/examples/|tests/fixtures/)
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.4.4
+    rev: v0.17.7
     hooks:
-      - id: ruff
+      - id: ruff-check
         args: [--fix]
       - id: ruff-format
 
   - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v1.10.0
+    rev: v2.4.1
     hooks:
       - id: mypy
         additional_dependencies: [numpy, mujoco]
@@ -17,13 +18,13 @@ repos:
         files: ^myosuite/(core|terms|scenes|envs/gymnasium_env\.py)
 
   - repo: https://github.com/asottile/pyupgrade
-    rev: v3.15.2
+    rev: v3.22.0
     hooks:
       - id: pyupgrade
         args: [--py310-plus]
 
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v4.6.0
+    rev: v6.0.0
     hooks:
       - id: check-merge-conflict
       - id: check-yaml

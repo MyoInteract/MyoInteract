@@ -954,7 +954,7 @@ class BoxParameters:
         button_position = BoxParameters.init_button_positions(i)
         button_rgb = init_target_rgb(i)
         with gr.Row(visible=False) as box_row:
-            with gr.Accordion(label=f"Box {i+1} Settings", open=False):
+            with gr.Accordion(label=f"Box {i + 1} Settings", open=False):
                 with gr.Row():
                     box_position_x = RangeSlider(
                         label="Depth Position",
@@ -1054,42 +1054,42 @@ class BoxParameters:
         rgb,
     ):
         sanity_check = sanity_check_float(
-            box_position_x[0], f"Box {i+1} Position X Range Start"
+            box_position_x[0], f"Box {i + 1} Position X Range Start"
         )
         sanity_check &= sanity_check_float(
-            box_position_x[1], f"Box {i+1} Position X Range End"
+            box_position_x[1], f"Box {i + 1} Position X Range End"
         )
         sanity_check &= sanity_check_float(
-            box_position_y[0], f"Box {i+1} Position Y Range Start"
+            box_position_y[0], f"Box {i + 1} Position Y Range Start"
         )
         sanity_check &= sanity_check_float(
-            box_position_y[1], f"Box {i+1} Position Y Range End"
+            box_position_y[1], f"Box {i + 1} Position Y Range End"
         )
         sanity_check &= sanity_check_float(
-            box_position_z[0], f"Box {i+1} Position Z Range Start"
+            box_position_z[0], f"Box {i + 1} Position Z Range Start"
         )
         sanity_check &= sanity_check_float(
-            box_position_z[1], f"Box {i+1} Position Z Range End"
+            box_position_z[1], f"Box {i + 1} Position Z Range End"
         )
         sanity_check &= sanity_check_float(
-            box_size_x_slider[0], f"Box {i+1} Size X Range Start"
+            box_size_x_slider[0], f"Box {i + 1} Size X Range Start"
         )
         sanity_check &= sanity_check_float(
-            box_size_x_slider[1], f"Box {i+1} Size X Range End"
+            box_size_x_slider[1], f"Box {i + 1} Size X Range End"
         )
         sanity_check &= sanity_check_float(
-            box_size_y_slider[0], f"Box {i+1} Size Y Range Start"
+            box_size_y_slider[0], f"Box {i + 1} Size Y Range Start"
         )
         sanity_check &= sanity_check_float(
-            box_size_y_slider[1], f"Box {i+1} Size Y Range End"
+            box_size_y_slider[1], f"Box {i + 1} Size Y Range End"
         )
         sanity_check &= sanity_check_float(
-            min_touch_force, f"Box {i+1} Min Touch Force"
+            min_touch_force, f"Box {i + 1} Min Touch Force"
         )
         sanity_check &= sanity_check_float(
-            orientation_angle, f"Box {i+1} Orientation Angle"
+            orientation_angle, f"Box {i + 1} Orientation Angle"
         )
-        sanity_check &= sanity_check_rgb(rgb, f"Box {i+1} RGB")
+        sanity_check &= sanity_check_rgb(rgb, f"Box {i + 1} RGB")
         return sanity_check
 
     @classmethod
@@ -1107,7 +1107,7 @@ class BoxParameters:
         try:
             rgb = hex_to_rgb(rgb_btn)
         except Exception:
-            gr.Warning(f"Box {i+1} RGB must be a valid hex color code, got {rgb_btn}")
+            gr.Warning(f"Box {i + 1} RGB must be a valid hex color code, got {rgb_btn}")
             return False, []
         sanity_check = cls.sanity_check_args(
             i,
@@ -1131,7 +1131,7 @@ class BoxParameters:
             f"env.task_config.targets.target_{i}.position=[[{box_position_x[0]},{box_position_y[0]},{box_position_z[0]}],[{box_position_x[1]},{box_position_y[1]},{box_position_z[1]}]]"
         )
         overrides.append(
-            f"env.task_config.targets.target_{i}.size=[[{0.5*box_size_x_slider[0]},{0.5*box_size_y_slider[0]},{half_depth[0]}],[{0.5*box_size_x_slider[1]},{0.5*box_size_y_slider[1]},{half_depth[1]}]]"
+            f"env.task_config.targets.target_{i}.size=[[{0.5 * box_size_x_slider[0]},{0.5 * box_size_y_slider[0]},{half_depth[0]}],[{0.5 * box_size_x_slider[1]},{0.5 * box_size_y_slider[1]},{half_depth[1]}]]"
         )
         overrides.append(
             f"env.task_config.targets.target_{i}.min_touch_force={min_touch_force}"
@@ -1155,7 +1155,7 @@ class SphereParameters:
         # Sphere option row
         sphere_rgb = init_target_rgb(i)
         with gr.Row(visible=True) as sphere_row:
-            with gr.Accordion(label=f"Sphere {i+1} Settings", open=False):
+            with gr.Accordion(label=f"Sphere {i + 1} Settings", open=False):
                 with gr.Row():
                     gr.Markdown(
                         "#### The coordinates for the sphere targets are randomly sampled from a range, please choose them below"
@@ -1229,22 +1229,22 @@ class SphereParameters:
     def sanity_check_args(
         i, x_range, y_range, z_range, size_range, dwell_duration, rgb
     ):
-        sanity_check = sanity_check_float(x_range[0], f"Sphere {i+1} X Range Start")
-        sanity_check &= sanity_check_float(x_range[1], f"Sphere {i+1} X Range End")
-        sanity_check &= sanity_check_float(y_range[0], f"Sphere {i+1} Y Range Start")
-        sanity_check &= sanity_check_float(y_range[1], f"Sphere {i+1} Y Range End")
-        sanity_check &= sanity_check_float(z_range[0], f"Sphere {i+1} Z Range Start")
-        sanity_check &= sanity_check_float(z_range[1], f"Sphere {i+1} Z Range End")
+        sanity_check = sanity_check_float(x_range[0], f"Sphere {i + 1} X Range Start")
+        sanity_check &= sanity_check_float(x_range[1], f"Sphere {i + 1} X Range End")
+        sanity_check &= sanity_check_float(y_range[0], f"Sphere {i + 1} Y Range Start")
+        sanity_check &= sanity_check_float(y_range[1], f"Sphere {i + 1} Y Range End")
+        sanity_check &= sanity_check_float(z_range[0], f"Sphere {i + 1} Z Range Start")
+        sanity_check &= sanity_check_float(z_range[1], f"Sphere {i + 1} Z Range End")
         sanity_check &= sanity_check_float(
-            size_range[0], f"Sphere {i+1} Size Range Start"
+            size_range[0], f"Sphere {i + 1} Size Range Start"
         )
         sanity_check &= sanity_check_float(
-            size_range[1], f"Sphere {i+1} Size Range End"
+            size_range[1], f"Sphere {i + 1} Size Range End"
         )
         sanity_check &= sanity_check_float(
-            dwell_duration, f"Sphere {i+1} Dwell Duration"
+            dwell_duration, f"Sphere {i + 1} Dwell Duration"
         )
-        sanity_check &= sanity_check_rgb(rgb, f"Sphere {i+1} RGB")
+        sanity_check &= sanity_check_rgb(rgb, f"Sphere {i + 1} RGB")
         return sanity_check
 
     @classmethod
@@ -1255,7 +1255,7 @@ class SphereParameters:
         try:
             rgb = hex_to_rgb(rgb)
         except Exception:
-            gr.Warning(f"Sphere {i+1} RGB must be a valid hex color code, got {rgb}")
+            gr.Warning(f"Sphere {i + 1} RGB must be a valid hex color code, got {rgb}")
             return False, []
         sanity_check = cls.sanity_check_args(
             i, x_range, y_range, z_range, size_range, dwell_duration, rgb
@@ -1872,7 +1872,7 @@ class ConfigSaver:
         labelled_dict["num_targets"] = data[RLParameters.num_elements]
         radio_start = RLParameters.num_elements + 1
         radio_end = radio_start + MAX_TARGETS
-        [f"target_{i+1}_radio" for i in range(MAX_TARGETS)]
+        [f"target_{i + 1}_radio" for i in range(MAX_TARGETS)]
         radio_values = data[radio_start:radio_end]
         # labelled_dict.update(zip(radio_keys, radio_values))
         for i in range(MAX_TARGETS):
@@ -1888,7 +1888,7 @@ class ConfigSaver:
             item_dict["sphere"] = dict(
                 zip(SphereParameters.fields(), SphereParameters.get_my_args(i, data))
             )
-            labelled_dict[f"target_{i+1}"] = item_dict
+            labelled_dict[f"target_{i + 1}"] = item_dict
         labelled_dict["bm"] = dict(
             zip(BMParameters.fields(), BMParameters.get_my_args(data))
         )
@@ -1935,7 +1935,7 @@ class ConfigSaver:
         data.extend(labelled_data["rl"].values())
         data.append(labelled_data["num_targets"])
         targets = [
-            labelled_data.get(f"target_{i+1}") or self._default_target(i)
+            labelled_data.get(f"target_{i + 1}") or self._default_target(i)
             for i in range(MAX_TARGETS)
         ]
         # These fields have no widgets. Keep them outside the flat form values so
@@ -2161,7 +2161,7 @@ def get_ui(project_name, run_state=RunState(), use_legacy_rendering=False):
                 with gr.Column():
                     radio = gr.Radio(
                         choices=["Box", "Sphere"],
-                        label=f"Target {i+1} Type",
+                        label=f"Target {i + 1} Type",
                         value="Sphere",
                         interactive=True,
                     )
@@ -2292,17 +2292,17 @@ def get_ui(project_name, run_state=RunState(), use_legacy_rendering=False):
                     box_y = box_positions_y[target_id]
                     box_z = box_positions_z[target_id]
                     sanity_check = sanity_check_float_array(
-                        box_x, f"Box {target_id+1} Range Position (Depth)"
+                        box_x, f"Box {target_id + 1} Range Position (Depth)"
                     )
                     if not sanity_check:
                         return False, 0
                     sanity_check = sanity_check_float_array(
-                        box_y, f"Box {target_id+1} Range Position (Horizontal)"
+                        box_y, f"Box {target_id + 1} Range Position (Horizontal)"
                     )
                     if not sanity_check:
                         return False, 0
                     sanity_check = sanity_check_float_array(
-                        box_z, f"Box {target_id+1} Range Position (Vertical)"
+                        box_z, f"Box {target_id + 1} Range Position (Vertical)"
                     )
                     if not sanity_check:
                         return False, 0
@@ -2317,17 +2317,17 @@ def get_ui(project_name, run_state=RunState(), use_legacy_rendering=False):
                     sphere_y = sphere_positions_y[target_id]
                     sphere_z = sphere_positions_z[target_id]
                     sanity_check = sanity_check_float_array(
-                        sphere_x, f"Sphere {target_id+1} Range Position (Depth)"
+                        sphere_x, f"Sphere {target_id + 1} Range Position (Depth)"
                     )
                     if not sanity_check:
                         return False, 0
                     sanity_check = sanity_check_float_array(
-                        sphere_y, f"Sphere {target_id+1} Range Position (Horizontal)"
+                        sphere_y, f"Sphere {target_id + 1} Range Position (Horizontal)"
                     )
                     if not sanity_check:
                         return False, 0
                     sanity_check = sanity_check_float_array(
-                        sphere_z, f"Sphere {target_id+1} Range Position (Vertical)"
+                        sphere_z, f"Sphere {target_id + 1} Range Position (Vertical)"
                     )
                     if not sanity_check:
                         return False, 0
@@ -2403,19 +2403,19 @@ def get_ui(project_name, run_state=RunState(), use_legacy_rendering=False):
         ):
             return f"""<span style='font-size: 1em;'>The following **Reward** will be provided at each time step *n*, depending on the current target *i*:
             <div align="center">
-            $r_n =$ <span title="min: {-1*distance*max_dist:.4g};
-            max: {0}">${-1*distance} \\cdot (\\text{{distance to current target }} i + \\sum_{{j=i+1}}^{{{num_elements}}}\\text{{dist(target }}j\\text{{, target }} j-1\\text{{)}})$</span>
+            $r_n =$ <span title="min: {-1 * distance * max_dist:.4g};
+            max: {0}">${-1 * distance} \\cdot (\\text{{distance to current target }} i + \\sum_{{j=i+1}}^{{{num_elements}}}\\text{{dist(target }}j\\text{{, target }} j-1\\text{{)}})$</span>
 
             <span title="min: {0};
-            max: {1*phase_bonus}">$+ {1*phase_bonus} \\cdot (\\text{{current target }} i \\text{{ successfully hit for the first time}})$</span>
+            max: {1 * phase_bonus}">$+ {1 * phase_bonus} \\cdot (\\text{{current target }} i \\text{{ successfully hit for the first time}})$</span>
 
             <span title="min: {0};
-            max: {1*done}">$+ {1*done} \\cdot (\\text{{task successfully completed}})$</span>
+            max: {1 * done}">$+ {1 * done} \\cdot (\\text{{task successfully completed}})$</span>
 
-            <span title="min: {-1*neural_effort*num_ctrls};
-            max: {0}">$- {1*neural_effort} \\cdot (\\text{{squared control effort costs}})$</span>
+            <span title="min: {-1 * neural_effort * num_ctrls};
+            max: {0}">$- {1 * neural_effort} \\cdot (\\text{{squared control effort costs}})$</span>
 
-            <span title="max: {0}">$- {1*body_contact_penalty} \\cdot (\\text{{total contact force between the torso and other body parts}})$</span>
+            <span title="max: {0}">$- {1 * body_contact_penalty} \\cdot (\\text{{total contact force between the torso and other body parts}})$</span>
             </div></span>"""
 
         (
