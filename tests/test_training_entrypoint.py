@@ -169,8 +169,10 @@ def test_registered_and_saved_training_recipe_are_identical(tmp_path, monkeypatc
     monkeypatch.setattr(
         train,
         "training_task_overrides",
-        lambda raw, argv: gradio_json_to_overrides(raw)
-        + ["vision=enabled", "vision.recipe_version=1"],
+        lambda raw, argv: (
+            gradio_json_to_overrides(raw)
+            + ["vision=enabled", "vision.recipe_version=1"]
+        ),
     )
     compose = train.load_config_interactive
     selected = []

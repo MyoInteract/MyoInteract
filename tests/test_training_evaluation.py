@@ -51,9 +51,9 @@ class _ManualEnv:
     def step(
         self, _action: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, dict]:
-        assert (
-            not self.pending.any()
-        ), "native manual-reset environments must reset before another step"
+        assert not self.pending.any(), (
+            "native manual-reset environments must reset before another step"
+        )
         self.age += 1
         self.muscles.processed_action[:] = 0.8
         self.muscles._fatigue.MF[:] = self.age.unsqueeze(-1).float() / 10

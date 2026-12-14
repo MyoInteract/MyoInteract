@@ -147,9 +147,11 @@ def checkpoints(log_dir: Path) -> list[str]:
     found = [p.name for p in log_dir.glob("model_*.onnx") if _CKPT.search(p.name)]
     return sorted(
         found,
-        key=lambda n: (2, 0)
-        if "final" in n
-        else ((1, 0) if "stopped" in n else (0, int(_CKPT.search(n)[1]))),
+        key=lambda n: (
+            (2, 0)
+            if "final" in n
+            else ((1, 0) if "stopped" in n else (0, int(_CKPT.search(n)[1])))
+        ),
     )
 
 
