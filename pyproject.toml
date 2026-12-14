@@ -50,8 +50,7 @@ studio = [
     "tensorboard>=2.22",  # Read training curves without a training backend
     "uvicorn>=0.57; python_version >= '3.11'",
     "uvicorn>=0.29; python_version < '3.11'",
-    "websockets>=17; python_version >= '3.11'",  # Studio: live 3D feed of the stream worker
-    "websockets>=13; python_version < '3.11'",
+    "websockets>=16,<17",  # Studio: live 3D feed of the stream worker (viser caps websockets<17)
 ]
 rl = [
     "wandb>=0.22.3,<0.29.0; python_version >= '3.10' and sys_platform != 'win32'",
@@ -102,6 +101,9 @@ markers = [
 
 [tool.ruff]
 extend-exclude = ["tutorials"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
 
 [tool.ruff.lint.per-file-ignores]
 # package __init__ files re-export their modules' public names

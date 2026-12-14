@@ -304,7 +304,7 @@ def sim_task(
                 "dwell_steps": t.get("dwell_duration", 0.0) / env["ctrl_dt"],
                 "position": t["position"],
                 "size": [[size[0]] * 3, [size[1]] * 3]
-                if isinstance(size[0], (int, float))
+                if isinstance(size[0], int | float)
                 else size,
             }
         )
