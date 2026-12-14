@@ -209,8 +209,7 @@ def start_params(config: dict, model: mujoco.MjModel, mjlab_env=None) -> dict:
         )
     elif kind in ("initpose001", "initpose001_epsilon_uniform"):
         names = [
-            n
-            for n in (
+            *(
                 mjlab_env.scene["universal_robot"].joint_names
                 if mjlab_env is not None
                 else []
