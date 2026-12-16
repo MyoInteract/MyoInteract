@@ -74,6 +74,13 @@ class FigmaBody(BaseModel):
     token: str
 
 
+class ParetoAnalyzeBody(BaseModel):
+    study: dict[str, Any]
+    x_objective: str | None = None
+    y_objective: str | None = None
+    context: str | None = None
+
+
 class WandbLoginBody(BaseModel):
     api_key: str
     remember: bool = False
@@ -319,6 +326,31 @@ def create_app(
         try:
             return fetch_frame(body.url, body.token)
         except FigmaError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.get("/api/pareto/sample")
+    def pareto_sample() -> dict:
+        """Sample multi-objective ergonomic layout study for the Pareto design cockpit."""
+        from myoInteract.studio.pareto import SAMPLE_PARETO_STUDY  # noqa: PLC0415
+
+        return SAMPLE_PARETO_STUDY
+
+    @app.post("/api/pareto/analyze")
+    def pareto_analyze(body: ParetoAnalyzeBody) -> dict:
+        """Extract non-dominated Pareto fronts, hypervolume, and ergonomic risk bands."""
+        from myoInteract.studio.pareto import (  # noqa: PLC0415
+            ParetoError,
+            analyze_pareto_study,
+        )
+
+        try:
+            return analyze_pareto_study(
+                body.study,
+                x_objective=body.x_objective,
+                y_objective=body.y_objective,
+                context=body.context,
+            )
+        except ParetoError as exc:
             raise HTTPException(422, str(exc)) from exc
 
     @app.get("/favicon.ico", include_in_schema=False)

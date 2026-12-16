@@ -317,6 +317,12 @@ dialog::backdrop { background: rgba(10, 12, 20, 0.5); }
 .jdot.limit { background: var(--warn); }
 .jdot-key { position: static; display: inline-block; margin: 0 2px 0 0; vertical-align: -1px; width: 8px; height: 8px; }
 .jband-key { display: inline-block; width: 14px; height: 7px; border-radius: 3px; vertical-align: 0; background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.pareto-dlg { max-width: 880px; padding: 18px 20px; }
+.pareto-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 14px; align-items: start; }
+.pareto-badge { display: inline-block; font-size: 0.7rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--tint); color: var(--muted); }
+.pareto-badge.ok { background: color-mix(in srgb, var(--ok) 18%, var(--surface)); color: var(--ok); }
+.pareto-badge.warn { background: color-mix(in srgb, var(--warn) 18%, var(--surface)); color: var(--warn); }
+@media (max-width: 760px) { .pareto-grid { grid-template-columns: 1fr; } }
 
 @media (max-width: 1100px) {
   /* the nav stays pinned: the 3D view fills the screen below it and would otherwise trap scrolling */
@@ -382,6 +388,7 @@ dialog::backdrop { background: rgba(10, 12, 20, 0.5); }
     <a class="link" href="https://github.com/MyoInteract/MyoInteract">GitHub</a>
     <a class="link" href="https://doi.org/10.1145/3800645.3812899" target="_blank" rel="noopener">Paper</a>
     <button class="link link-btn" type="button" data-cite>Cite</button>
+    <button class="link link-btn" type="button" data-pareto>Pareto</button>
     <span class="spacer"></span>
     <span class="pill" id="conn-pill"><span class="dot"></span><span id="conn-text">Demo mode</span></span>
     <button class="btn" id="connect-btn" type="button">Connect<span class="wide"> compute</span></button>
@@ -469,6 +476,40 @@ dialog::backdrop { background: rgba(10, 12, 20, 0.5); }
   url={https://doi.org/10.1145/3800645.3812899},
 }</pre>
     <div class="foot" style="justify-content:flex-end"><button class="btn primary" type="button" id="cite-copy">Copy BibTeX</button></div>
+  </form>
+</dialog>
+
+<dialog id="pareto-dialog" class="pareto-dlg" aria-labelledby="pareto-title">
+  <form method="dialog" style="display:grid; gap:12px">
+    <button class="min-btn dialog-close" value="cancel" type="submit" aria-label="Close" title="Close">&times;</button>
+    <div>
+      <span class="eyebrow">Multi-Objective Ergonomics Cockpit</span>
+      <h3 id="pareto-title">Pareto Trade-Off &amp; Posture Inspector</h3>
+      <p class="lede">Compare throughput, muscular effort, cervical flexion, and reach-envelope compliance across disturbance profiles, then apply a chosen layout directly to the Studio editor.</p>
+    </div>
+    <div class="grid2" style="grid-template-columns: repeat(auto-fit, minmax(160px, 1fr))">
+      <div class="field"><label for="pareto-ctx">Context profile</label><select id="pareto-ctx"></select></div>
+      <div class="field"><label for="pareto-x">Horizontal axis (X)</label><select id="pareto-x"></select></div>
+      <div class="field"><label for="pareto-y">Vertical axis (Y)</label><select id="pareto-y"></select></div>
+    </div>
+    <div class="pareto-grid">
+      <div class="tgt-box">
+        <div class="group-title"><b id="pareto-study-name">Pareto Frontier</b><span class="hint" id="pareto-hv"></span></div>
+        <div id="pareto-plot"></div>
+        <span class="hint">Click any design point to inspect ergonomic strain bands. Dashed green ring marks the balanced utopia knee design.</span>
+      </div>
+      <div class="tgt-box" id="pareto-card" aria-live="polite"></div>
+    </div>
+    <span class="err" id="pareto-msg" role="status"></span>
+    <div class="foot" style="justify-content:space-between; align-items:center">
+      <div class="chips">
+        <button class="btn small" type="button" id="pareto-sample">Load sample study</button>
+        <label class="btn small" for="pareto-upload" style="cursor:pointer">Upload study JSON</label>
+        <input type="file" id="pareto-upload" accept="application/json,.json" hidden>
+        <button class="btn small" type="button" id="pareto-export">Export selected JSON</button>
+      </div>
+      <button class="btn primary" type="button" id="pareto-apply">Apply layout to editor</button>
+    </div>
   </form>
 </dialog>
 
@@ -1821,7 +1862,8 @@ dialog::backdrop { background: rgba(10, 12, 20, 0.5); }
         <div class="stat"><b>${has ? (0.31 - 0.08 * last[1]).toFixed(2) : "–"}</b><span>mean excitation</span></div>
         <div class="stat"><b>${S.bm.fatigue_enabled ? (has ? "0.21" : "–") : "off"}</b><span>final fatigue (MF)</span></div>
       </div>
-      <div class="video-ph">Rollout video of the deterministic policy<br>(rendered by the backend)</div>`));
+      <div class="video-ph">Rollout video of the deterministic policy<br>(rendered by the backend)</div>
+      <div class="chips"><button class="btn small" type="button" data-pareto>Open Pareto design cockpit</button></div>`));
   }
   const pct = (v) => (v == null ? "–" : Math.round(v * 100) + "%");
   // Share of episodes that reached each target (visited in order), as bars in the targets' own colours;
@@ -1890,7 +1932,7 @@ dialog::backdrop { background: rgba(10, 12, 20, 0.5); }
       <p class="mode-note"><span class="mode-badge eval">Evaluation</span>${mine ? `The ${esc(ex.title)} policy, on the task it was trained on.` : `The ${esc(ex.title)} example on <b>its own task</b>, not the one in the editor. <a href="#" id="ex-open-note">Open its task in the editor</a> to work on it.`}</p>
       <div class="field"><label for="ex-sel">Example policy</label><select id="ex-sel">${S.examples.map((e) => `<option value="${esc(e.name)}" ${e === ex ? "selected" : ""}>${esc(e.title)}</option>`).join("")}</select>
         <span class="hint">${esc(exampleNote(ex))}</span></div>
-      <div class="chips">${ex.sim && S.evalMode === "live" ? "" : `<span class="hint">The 3D view replays a recorded rollout.</span>`}<button class="btn small" type="button" id="ex-open">Open the task in the editor</button></div>
+      <div class="chips">${ex.sim && S.evalMode === "live" ? "" : `<span class="hint">The 3D view replays a recorded rollout.</span>`}<button class="btn small" type="button" id="ex-open">Open the task in the editor</button><button class="btn small" type="button" data-pareto>Open Pareto design cockpit</button></div>
       <p class="err" id="ex-msg" hidden></p>
       ${statRow(ex.evaluation, exTargets)}
       ${ex.sim && S.evalMode === "live" ? `<p class="hint">Simulated in your browser with MuJoCo, with a new start pose and new targets every episode${ex.summary && ex.summary.fatigue ? ", from a random fatigue state" : ""}. <span id="sim-stats">${S.sim ? simStats(S.sim) : ""}</span> <a href="#" id="sim-reset" title="Start the count again from a new episode">Reset</a></p>${ex.sim_kind === "sphere" && ex.summary && ex.summary.targets === 1 ? `<p class="hint">${esc(simRequirement().replace("Available for", "With"))}, "Play example policy" in the Task step runs this policy on your own target ranges.</p>` : ""}` : ""}`));
@@ -1959,7 +2001,7 @@ dialog::backdrop { background: rgba(10, 12, 20, 0.5); }
         <div class="field"><label for="ev-task">Task</label><select id="ev-task">${[["trained", "As trained"], ["editor", "Setup in the editor (out of distribution)"]].map(([k, l]) => `<option value="${k}" ${S.evalTask === k ? "selected" : ""}>${l}</option>`).join("")}</select>
           <span class="hint">${S.evalTask === "editor" ? `Uses the targets and episode length from the Task step; body model, timing and observations remain as trained. <a href="#" data-go-step="1">Edit the targets</a>` : "The task the run was trained on."}</span></div>
         <div class="field"><label for="ev-eps">Episodes</label><select id="ev-eps">${[64, 256, 1024].map((n) => `<option ${n === (ev.episodes || 64) ? "selected" : ""}>${n}</option>`).join("")}</select></div>
-        <div class="field"><span class="lab">&nbsp;</span><div class="chips"><button class="btn primary" type="button" id="ev-go" ${ckpts.length && !ev.busy ? "" : "disabled"}>${ev.busy ? "Evaluating…" : "Evaluate"}</button></div><span class="hint">Success rate and effort over many episodes; the 3D view plays the policy live (<a href="#" id="ev-viser">or in the viser viewer</a>).</span></div>
+        <div class="field"><span class="lab">&nbsp;</span><div class="chips"><button class="btn primary" type="button" id="ev-go" ${ckpts.length && !ev.busy ? "" : "disabled"}>${ev.busy ? "Evaluating…" : "Evaluate"}</button><button class="btn small" type="button" data-pareto>Pareto cockpit</button></div><span class="hint">Success rate and effort over many episodes; the 3D view plays the policy live (<a href="#" id="ev-viser">or in the viser viewer</a>).</span></div>
       </div>
       ${ev.error ? `<p class="err">${esc(ev.error)}</p>` : ""}
       ${stored ? `<p class="muted">Stored result of this example. Evaluate reruns it on the connected backend.</p>` : res && ev.label ? `<p class="muted">Result for ${esc(ev.label)}</p>` : ""}
@@ -2407,6 +2449,86 @@ dialog::backdrop { background: rgba(10, 12, 20, 0.5); }
   document.querySelectorAll("[data-cite]").forEach((b) => b.addEventListener("click", () => { $("cite-copy").textContent = "Copy BibTeX"; $("cite-dialog").showModal(); }));
   $("cite-copy").addEventListener("click", () => {
     navigator.clipboard.writeText($("cite-bib").textContent).then(() => { $("cite-copy").textContent = "Copied"; }, () => { $("cite-copy").textContent = "Select the text to copy it"; });
+  });
+  let PM = null, paretoState = { study: null, context: "all", xObj: "muscular_effort", yObj: "throughput_bps", selectedId: null };
+  async function ensureParetoModule() {
+    if (!PM) PM = await import("./static/pareto.js");
+    if (!paretoState.study) paretoState.study = structuredClone(PM.SAMPLE_PARETO_STUDY);
+    return PM;
+  }
+  async function renderParetoCockpit() {
+    const pm = await ensureParetoModule();
+    let analysis;
+    try {
+      analysis = S.backend
+        ? await api("/api/pareto/analyze", { method: "POST", body: { study: paretoState.study, x_objective: paretoState.xObj, y_objective: paretoState.yObj, context: paretoState.context } }).catch(() => pm.analyzeParetoStudy(paretoState.study, { xObjective: paretoState.xObj, yObjective: paretoState.yObj, context: paretoState.context }))
+        : pm.analyzeParetoStudy(paretoState.study, { xObjective: paretoState.xObj, yObjective: paretoState.yObj, context: paretoState.context });
+      $("pareto-msg").textContent = "";
+    } catch (e) {
+      $("pareto-msg").textContent = e.message;
+      return;
+    }
+    paretoState.xObj = analysis.x_objective;
+    paretoState.yObj = analysis.y_objective;
+    const ctxOpts = [["all", "All profiles"], ...analysis.contexts.map((c) => [c, c])];
+    $("pareto-ctx").innerHTML = ctxOpts.map(([k, l]) => `<option value="${esc(k)}" ${k === analysis.active_context ? "selected" : ""}>${esc(l)}</option>`).join("");
+    const objOpts = (sel) => analysis.objectives.map((m) => `<option value="${esc(m)}" ${m === sel ? "selected" : ""}>${esc((analysis.objective_specs[m] || {}).label || m)}</option>`).join("");
+    $("pareto-x").innerHTML = objOpts(analysis.x_objective);
+    $("pareto-y").innerHTML = objOpts(analysis.y_objective);
+    if (!paretoState.selectedId || !analysis.candidates.some((c) => c.id === paretoState.selectedId)) paretoState.selectedId = analysis.knee_id;
+    $("pareto-study-name").textContent = analysis.name;
+    $("pareto-hv").textContent = `${analysis.pareto_nd_ids.length} of ${analysis.candidates.length} Pareto-optimal · 2D HV ${(analysis.hypervolume_2d * 100).toFixed(1)}%`;
+    $("pareto-plot").innerHTML = pm.renderParetoSvg(analysis, paretoState.selectedId);
+    $("pareto-plot").querySelectorAll("[data-cand-id]").forEach((el) => {
+      const pick = () => { paretoState.selectedId = el.dataset.candId; renderParetoCockpit(); };
+      el.addEventListener("click", pick);
+      el.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); pick(); } });
+    });
+    const cand = analysis.candidates.find((c) => c.id === paretoState.selectedId) || analysis.candidates[0];
+    paretoState.currentCandidate = cand;
+    const badgeCls = (b) => (["comfortable", "low", "compliant", "recommended"].includes(b) ? "ok" : ["high_strain", "high", "violation", "high_risk"].includes(b) ? "warn" : "");
+    const rows = analysis.objectives.map((m) => `<dt>${esc((analysis.objective_specs[m] || {}).label || m)}</dt><dd class="mono">${esc(pm.formatObjectiveValue(m, cand.objectives[m]))}</dd>`).join("");
+    const pRows = Object.entries(cand.parameters || {}).map(([k, v]) => `<dt>${esc(k)}</dt><dd class="mono">${esc(typeof v === "number" ? v.toFixed(3) : String(v))}</dd>`).join("");
+    $("pareto-card").innerHTML = `<div class="group-title"><b>${esc(cand.name)}</b><span class="pareto-badge ${badgeCls(cand.ergonomics.overall)}">${esc(cand.ergonomics.overall.replace("_", " "))}</span></div>
+      <div class="chips">
+        <span class="pareto-badge ${badgeCls(cand.ergonomics.neck_band)}">Neck: ${esc(cand.ergonomics.neck_band.replace("_", " "))}</span>
+        <span class="pareto-badge ${badgeCls(cand.ergonomics.effort_band)}">Effort: ${esc(cand.ergonomics.effort_band)}</span>
+        <span class="pareto-badge ${badgeCls(cand.ergonomics.reach_band)}">Reach: ${esc(cand.ergonomics.reach_band)}</span>
+      </div>
+      <dl class="kv">${rows}</dl>
+      ${pRows ? `<div class="summary-sec"><b style="font-size:0.8rem">Layout parameters</b><dl class="kv">${pRows}</dl></div>` : ""}`;
+  }
+  async function openParetoCockpit() {
+    await renderParetoCockpit();
+    $("pareto-dialog").showModal();
+  }
+  document.addEventListener("click", (ev) => { if (ev.target.closest("[data-pareto]")) { ev.preventDefault(); openParetoCockpit(); } });
+  $("pareto-ctx").addEventListener("change", (ev) => { paretoState.context = ev.target.value; paretoState.selectedId = null; renderParetoCockpit(); });
+  $("pareto-x").addEventListener("change", (ev) => { paretoState.xObj = ev.target.value; renderParetoCockpit(); });
+  $("pareto-y").addEventListener("change", (ev) => { paretoState.yObj = ev.target.value; renderParetoCockpit(); });
+  $("pareto-sample").addEventListener("click", async () => { const pm = await ensureParetoModule(); paretoState = { study: structuredClone(pm.SAMPLE_PARETO_STUDY), context: "all", xObj: "muscular_effort", yObj: "throughput_bps", selectedId: null }; renderParetoCockpit(); });
+  $("pareto-upload").addEventListener("change", async (ev) => {
+    const f = ev.target.files[0]; if (!f) return;
+    try { paretoState.study = JSON.parse(await f.text()); paretoState.context = "all"; paretoState.selectedId = null; await renderParetoCockpit(); }
+    catch (e) { $("pareto-msg").textContent = "Could not load Pareto JSON: " + e.message; }
+    finally { ev.target.value = ""; }
+  });
+  $("pareto-export").addEventListener("click", () => {
+    if (!paretoState.currentCandidate) return;
+    const blob = new Blob([JSON.stringify(paretoState.currentCandidate, null, 2) + "\n"], { type: "application/json" });
+    const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `pareto-${paretoState.currentCandidate.id}.json` });
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  });
+  $("pareto-apply").addEventListener("click", async () => {
+    const pm = await ensureParetoModule();
+    if (!paretoState.currentCandidate) return;
+    try {
+      S.targets = pm.candidateToStudioTargets(paretoState.currentCandidate).map((t, i) => normalizeTarget(t, `pareto[${i}]`, i));
+      S.preset = paretoState.currentCandidate.id.replace(/[^A-Za-z0-9_-]+/g, "-");
+      $("pareto-dialog").close();
+      go(1);
+    } catch (e) { $("pareto-msg").textContent = "Could not apply layout: " + e.message; }
   });
   $("handoff-copy").addEventListener("click", (ev) => {
     navigator.clipboard.writeText(JSON.stringify(toPreset(), null, 2)).then(() => { ev.target.textContent = gradioWarning() ? "Copied (not for the Gradio UI)" : "Copied"; setTimeout(() => (ev.target.textContent = "Copy setup"), gradioWarning() ? 4000 : 1500); }).catch(() => { $("conn-status").textContent = "Copying is blocked here: use Copy next to Configuration instead."; });
