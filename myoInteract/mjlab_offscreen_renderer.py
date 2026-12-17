@@ -21,6 +21,15 @@ def _prepare_mjlab_offscreen_renderer(_sim, env_cfg, width=None, height=None):
     return _renderer, _render_mj_data, _cam
 
 
+def _fill_xmat(dest: np.ndarray, db, mat_name: str, quat_name: str) -> None:
+    if hasattr(db, mat_name):
+        dest[:] = getattr(db, mat_name)[0].cpu().numpy().reshape(-1, 9)
+        return
+    quats = getattr(db, quat_name)[0].cpu().numpy()
+    for i in range(quats.shape[0]):
+        mujoco.mju_quat2Mat(dest[i], quats[i])
+
+
 def _sync_render_data(_sim, _render_mj_data):
     # Copy env 0's GPU spatial state directly into the CPU MjData -- same
     # approach as viser_ext.py's _capture_loop._sync_render_data, needed because
@@ -29,12 +38,12 @@ def _sync_render_data(_sim, _render_mj_data):
     db = _sim.data  # WarpBridge -- shapes (nworld, ...)
     _render_mj_data.xpos[:] = db.xpos[0].cpu().numpy()
     _render_mj_data.xquat[:] = db.xquat[0].cpu().numpy()
-    _render_mj_data.xmat[:] = db.xmat[0].cpu().numpy().reshape(-1, 9)
+    _fill_xmat(_render_mj_data.xmat, db, "xmat", "xquat")
     _render_mj_data.geom_xpos[:] = db.geom_xpos[0].cpu().numpy()
-    _render_mj_data.geom_xmat[:] = db.geom_xmat[0].cpu().numpy().reshape(-1, 9)
+    _fill_xmat(_render_mj_data.geom_xmat, db, "geom_xmat", "geom_xquat")
     if _sim.mj_model.nsite > 0:
         _render_mj_data.site_xpos[:] = db.site_xpos[0].cpu().numpy()
-        _render_mj_data.site_xmat[:] = db.site_xmat[0].cpu().numpy().reshape(-1, 9)
+        _fill_xmat(_render_mj_data.site_xmat, db, "site_xmat", "site_xquat")
     if _sim.mj_model.ntendon > 0:
         # MuJoCo draws spatial tendons from their wrapping path, independently of
         # body/site transforms. Fresh CPU MjData otherwise has no tendon paths.

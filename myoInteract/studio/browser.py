@@ -164,6 +164,23 @@ def fatigue_params(mjlab_env) -> dict | None:
 
 
 JOINTS = ("elv_angle", "shoulder_elv", "shoulder_rot", "elbow_flexion", "pro_sup")
+_BALL_SHOULDER_HINGE_JOINTS = (
+    "sternoclavicular_r2_r",
+    "sternoclavicular_r3_r",
+    "sternoclavicular_r1_r",
+    "elbow_flexion",
+    "pro_sup",
+)
+
+
+def _model_arm_joints(model: mujoco.MjModel) -> tuple[str, ...]:
+    if mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, ENTITY + "elv_angle") >= 0:
+        return JOINTS
+    return tuple(
+        n
+        for n in _BALL_SHOULDER_HINGE_JOINTS
+        if mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, ENTITY + n) >= 0
+    )
 
 
 def start_params(config: dict, model: mujoco.MjModel, mjlab_env=None) -> dict:
@@ -179,8 +196,10 @@ def start_params(config: dict, model: mujoco.MjModel, mjlab_env=None) -> dict:
     )  # noqa: PLC0415
 
     kind = config["env"]["task_config"]["reset_type"]
+    arm_names = _model_arm_joints(model)
     arm = [
-        mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, ENTITY + n) for n in JOINTS
+        mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, ENTITY + n)
+        for n in arm_names
     ]
     limits = lambda ids: model.jnt_range[ids].tolist()  # noqa: E731
     adr = lambda ids: [int(model.jnt_qposadr[j]) for j in ids]  # noqa: E731

@@ -49,6 +49,7 @@ def make_env() -> Iterator:
         targets = {}
         elements = []
         sensors = []
+        pairs = []
         for i, dwell in enumerate(dwell_steps):
             is_button = button and i == len(dwell_steps) - 1
             targets[f"target_{i}"] = SimpleNamespace(
@@ -68,13 +69,16 @@ def make_env() -> Iterator:
                   <site name="site_target_{i}" type="box" size="0.11 0.11 0.11"/>
                 </body>""")
             sensors.append(f'<touch name="sensor_target_{i}" site="site_target_{i}"/>')
+            if is_button:
+                pairs.append(f'<pair geom1="finger_geom" geom2="geom_target_{i}"/>')
+        contact = f"<contact>{''.join(pairs)}</contact>" if pairs else ""
         xml = f"""<mujoco><worldbody>
             <body name="finger">
               <joint name="finger_joint" type="slide" axis="1 0 0"/>
-              <geom type="sphere" size="0.01" mass="0.1"/>
+              <geom name="finger_geom" type="sphere" size="0.01" mass="0.1"/>
               <site name="fingertip"/>
             </body>{"".join(elements)}
-            </worldbody><sensor>{"".join(sensors)}</sensor></mujoco>"""
+            </worldbody>{contact}<sensor>{"".join(sensors)}</sensor></mujoco>"""
         base = SimpleNamespace(
             env=SimpleNamespace(
                 ctrl_dt=0.01,

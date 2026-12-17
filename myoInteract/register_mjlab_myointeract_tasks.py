@@ -27,7 +27,10 @@ from mjlab.envs.mdp import dr, events as event_fns
 from mjlab.tasks.manipulation import mdp as manipulation_mdp
 from mjlab.managers import EventTermCfg, ManagerTermBase, MetricsTermCfg, RewardTermCfg
 from mjlab.managers.curriculum_manager import CurriculumTermCfg
-from mjlab.managers.event_manager import RecomputeLevel
+try:
+    from mjlab.managers.event_manager import RecomputeLevel
+except ImportError:
+    RecomputeLevel = None
 from mjlab.managers.observation_manager import ObservationGroupCfg, ObservationTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.managers.termination_manager import TerminationTermCfg
@@ -139,6 +142,146 @@ def motor_noise_from_params(noise_params) -> MotorNoiseCfg:
     )
 
 
+def _joint_q_v_layout(env: ManagerBasedRlEnv, asset, joint_ids):
+    """Map entity-local joint_ids to (q_local, v_local, has_ball, entries) in EntityData.
+
+    mjlab stores all non-free qpos/qvel contiguously in asset.data.joint_pos (width nq)
+    and asset.data.joint_vel (width nv), where mjJNT_BALL joints occupy 4 qpos / 3 qvel
+    slots while joint_ids / joint_pos_limits are indexed by joint number (0..njnt-1).
+    """
+    if isinstance(joint_ids, slice):
+        ids_tuple = tuple(range(len(asset.joint_names)))
+    elif isinstance(joint_ids, torch.Tensor):
+        ids_tuple = tuple(int(i) for i in joint_ids.tolist())
+    else:
+        ids_tuple = tuple(int(i) for i in joint_ids)
+
+    cache = getattr(asset, "_myointeract_qv_layout_cache", None)
+    if cache is None:
+        cache = {}
+        asset._myointeract_qv_layout_cache = cache
+    if ids_tuple in cache:
+        return cache[ids_tuple]
+
+    mj_model = env.sim.mj_model
+    global_jids = asset.indexing.joint_ids.cpu().tolist()
+    q_adr_list = asset.indexing.joint_q_adr.cpu().tolist()
+    v_adr_list = asset.indexing.joint_v_adr.cpu().tolist()
+    q_global_to_local = {adr: idx for idx, adr in enumerate(q_adr_list)}
+    v_global_to_local = {adr: idx for idx, adr in enumerate(v_adr_list)}
+
+    q_local: list[int] = []
+    v_local: list[int] = []
+    entries: list[tuple[int, str, bool, int, int, int, int]] = []
+    has_ball = False
+    for j_local in ids_tuple:
+        gid = global_jids[j_local]
+        jtype = int(mj_model.jnt_type[gid])
+        is_ball = jtype == int(mujoco.mjtJoint.mjJNT_BALL)
+        if is_ball:
+            has_ball = True
+        qw = 4 if is_ball else 1
+        vw = 3 if is_ball else 1
+        q_start = q_global_to_local[int(mj_model.jnt_qposadr[gid])]
+        v_start = v_global_to_local[int(mj_model.jnt_dofadr[gid])]
+        q_local.extend(range(q_start, q_start + qw))
+        v_local.extend(range(v_start, v_start + vw))
+        jname = asset.joint_names[j_local]
+        entries.append((j_local, jname, is_ball, q_start, qw, v_start, vw))
+
+    q_tensor = torch.tensor(q_local, dtype=torch.long, device=env.device)
+    v_tensor = torch.tensor(v_local, dtype=torch.long, device=env.device)
+    result = (q_tensor, v_tensor, has_ball, entries)
+    cache[ids_tuple] = result
+    return result
+
+
+def _perturb_ball_quat(
+    base_quat: torch.Tensor, angle_range: tuple[float, float]
+) -> torch.Tensor:
+    """Apply a small axis-angle perturbation to (B, 4) wxyz unit quaternions."""
+    lo, hi = angle_range
+    if lo == 0.0 and hi == 0.0:
+        return base_quat
+    b = base_quat.shape[0]
+    axis = torch.randn((b, 3), device=base_quat.device, dtype=base_quat.dtype)
+    axis = axis / torch.clamp(torch.linalg.norm(axis, dim=-1, keepdim=True), min=1e-6)
+    angle = lo + torch.rand((b, 1), device=base_quat.device, dtype=base_quat.dtype) * (
+        hi - lo
+    )
+    half = 0.5 * angle
+    dq_w = torch.cos(half)
+    dq_xyz = axis * torch.sin(half)
+    # Quaternion multiply: base_quat * dq (both wxyz)
+    bw, bx, by, bz = base_quat.unbind(dim=-1)
+    dw, dx, dy, dz = dq_w.squeeze(-1), dq_xyz[:, 0], dq_xyz[:, 1], dq_xyz[:, 2]
+    out = torch.stack(
+        [
+            bw * dw - bx * dx - by * dy - bz * dz,
+            bw * dx + bx * dw + by * dz - bz * dy,
+            bw * dy - bx * dz + by * dw + bz * dx,
+            bw * dz + bx * dy - by * dx + bz * dw,
+        ],
+        dim=-1,
+    )
+    return out / torch.clamp(torch.linalg.norm(out, dim=-1, keepdim=True), min=1e-6)
+
+
+def _reset_joints_by_offset(
+    env: ManagerBasedRlEnv,
+    env_ids: torch.Tensor | None,
+    position_range: tuple[float, float],
+    velocity_range: tuple[float, float],
+    asset_cfg: SceneEntityCfg,
+) -> None:
+    """Ball-joint-safe equivalent of mjlab's reset_joints_by_offset."""
+    asset = env.scene[asset_cfg.name]
+    _, _, has_ball, entries = _joint_q_v_layout(env, asset, asset_cfg.joint_ids)
+    if not has_ball:
+        event_fns.reset_joints_by_offset(
+            env,
+            env_ids,
+            position_range=position_range,
+            velocity_range=velocity_range,
+            asset_cfg=asset_cfg,
+        )
+        return
+
+    if env_ids is None:
+        env_ids = torch.arange(env.num_envs, device=env.device, dtype=torch.int)
+    q_adr = asset.indexing.joint_q_adr.cpu().numpy()
+    qpos0 = torch.as_tensor(
+        env.sim.mj_model.qpos0[q_adr], dtype=torch.float32, device=env.device
+    )
+    qpos = qpos0.unsqueeze(0).repeat(len(env_ids), 1)
+    qvel = torch.zeros(
+        (len(env_ids), len(asset.indexing.joint_v_adr)),
+        dtype=torch.float32,
+        device=env.device,
+    )
+    soft_limits = asset.data.soft_joint_pos_limits[env_ids]
+    lo_pos, hi_pos = position_range
+    lo_vel, hi_vel = velocity_range
+    for j_local, _, is_ball, qs, qw, vs, vw in entries:
+        if is_ball:
+            qpos[:, qs : qs + qw] = _perturb_ball_quat(
+                qpos[:, qs : qs + qw], position_range
+            )
+        else:
+            delta = lo_pos + torch.rand_like(qpos[:, qs]) * (hi_pos - lo_pos)
+            qpos[:, qs] = torch.clamp(
+                qpos[:, qs] + delta,
+                soft_limits[:, j_local, 0],
+                soft_limits[:, j_local, 1],
+            )
+        qvel[:, vs : vs + vw] = (
+            qvel[:, vs : vs + vw]
+            + lo_vel
+            + torch.rand_like(qvel[:, vs : vs + vw]) * (hi_vel - lo_vel)
+        )
+    asset.write_joint_state_to_sim(qpos, qvel, env_ids=env_ids)
+
+
 def _reset_joints_range_uniform(
     env: ManagerBasedRlEnv,
     env_ids: torch.Tensor | None,
@@ -151,13 +294,43 @@ def _reset_joints_range_uniform(
 
     asset = env.scene[asset_cfg.name]
     joint_ids = asset_cfg.joint_ids
+    _, _, has_ball, entries = _joint_q_v_layout(env, asset, joint_ids)
+    lo_vel, hi_vel = velocity_range
+    if has_ball:
+        q_adr = asset.indexing.joint_q_adr.cpu().numpy()
+        qpos0 = torch.as_tensor(
+            env.sim.mj_model.qpos0[q_adr], dtype=torch.float32, device=env.device
+        )
+        qpos = qpos0.unsqueeze(0).repeat(len(env_ids), 1)
+        qvel = torch.zeros(
+            (len(env_ids), len(asset.indexing.joint_v_adr)),
+            dtype=torch.float32,
+            device=env.device,
+        )
+        soft_limits = asset.data.soft_joint_pos_limits[env_ids]
+        for j_local, _, is_ball, qs, qw, vs, vw in entries:
+            if is_ball:
+                max_cone = float(soft_limits[0, j_local, 1].item())
+                cap = min(max_cone * 0.5, 0.5) if math.isfinite(max_cone) else 0.25
+                qpos[:, qs : qs + qw] = _perturb_ball_quat(
+                    qpos[:, qs : qs + qw], (-cap, cap)
+                )
+            else:
+                lo_p = soft_limits[:, j_local, 0]
+                hi_p = soft_limits[:, j_local, 1]
+                qpos[:, qs] = lo_p + torch.rand_like(lo_p) * (hi_p - lo_p)
+            qvel[:, vs : vs + vw] = lo_vel + torch.rand_like(
+                qvel[:, vs : vs + vw]
+            ) * (hi_vel - lo_vel)
+        asset.write_joint_state_to_sim(qpos, qvel, env_ids=env_ids)
+        return
+
     soft_limits = asset.data.soft_joint_pos_limits[env_ids][:, joint_ids]  # (B, nj, 2)
 
     lo_pos = soft_limits[..., 0]
     hi_pos = soft_limits[..., 1]
     joint_pos = lo_pos + torch.rand_like(lo_pos) * (hi_pos - lo_pos)
 
-    lo_vel, hi_vel = velocity_range
     joint_vel = lo_vel + torch.rand_like(joint_pos) * (hi_vel - lo_vel)
 
     if isinstance(joint_ids, list):
@@ -697,6 +870,27 @@ _independent_joint_names = [
     "elbow_flexion",
     "pro_sup",
 ]
+_independent_joint_names_ball = [
+    "sternoclavicular_r2_r",
+    "sternoclavicular_r3_r",
+    "sternoclavicular_r1_r",
+    "acromioclavicular_r",
+    "gh_joint_r",
+    "elbow_flexion",
+    "pro_sup",
+]
+
+
+def _resolve_independent_joint_names(model_path: str) -> list[str]:
+    """Select the task's independent arm/shoulder joints for either legacy hinge-shoulder
+    models (MoBL, myo_sim <= 0.2.5) or myo_sim >= 1.0.0rc2's ball-joint shoulder."""
+    model = compile_base_model(model_path)
+    names = {model.joint(i).name for i in range(model.njnt)}
+    if all(n in names for n in _independent_joint_names):
+        return list(_independent_joint_names)
+    if "gh_joint_r" in names:
+        return [n for n in _independent_joint_names_ball if n in names]
+    return [n for n in _independent_joint_names if n in names]
 
 
 def _time(env) -> torch.Tensor:
@@ -709,33 +903,46 @@ def _qpos(
 ) -> torch.Tensor:
     asset = env.scene[asset_cfg.name]
     jnt_ids = asset_cfg.joint_ids
+    q_local, _, has_ball, entries = _joint_q_v_layout(env, asset, jnt_ids)
+    if not has_ball:
+        jnt_range = asset.data.joint_pos_limits[:, jnt_ids, :]
+        qpos = asset.data.joint_pos[:, jnt_ids]
+        qpos = (qpos - jnt_range[..., 0]) / (jnt_range[..., 1] - jnt_range[..., 0])
+        return (qpos - 0.5) * 2
 
-    jnt_range = asset.data.joint_pos_limits[:, jnt_ids, :]
-    qpos = asset.data.joint_pos[:, jnt_ids]  # asset.data.joint_pos[:, jnt_ids]
-
-    qpos = (qpos - jnt_range[..., 0]) / (jnt_range[..., 1] - jnt_range[..., 0])
-    qpos = (qpos - 0.5) * 2
-    return qpos
+    parts = []
+    full_q = asset.data.joint_pos
+    limits = asset.data.joint_pos_limits
+    for j_local, _, is_ball, qs, qw, _, _ in entries:
+        if is_ball:
+            parts.append(full_q[:, qs : qs + qw])
+        else:
+            lo = limits[:, j_local, 0]
+            hi = limits[:, j_local, 1]
+            span = torch.clamp(hi - lo, min=1e-6)
+            norm = ((full_q[:, qs] - lo) / span - 0.5) * 2.0
+            parts.append(norm.unsqueeze(-1))
+    return torch.cat(parts, dim=-1)
 
 
 def _qvel(
     env: ManagerBasedRlEnv, asset_cfg: SceneEntityCfg = _OBS_PROPRIO_ENTITY_CFG
 ) -> torch.Tensor:
     asset = env.scene[asset_cfg.name]
-    jnt_ids = asset_cfg.joint_ids
-
-    qvel = asset.data.joint_vel[:, jnt_ids]
-    return qvel
+    _, v_local, has_ball, _ = _joint_q_v_layout(env, asset, asset_cfg.joint_ids)
+    if not has_ball:
+        return asset.data.joint_vel[:, asset_cfg.joint_ids]
+    return asset.data.joint_vel[:, v_local]
 
 
 def _qacc(
     env: ManagerBasedRlEnv, asset_cfg: SceneEntityCfg = _OBS_PROPRIO_ENTITY_CFG
 ) -> torch.Tensor:
     asset = env.scene[asset_cfg.name]
-    jnt_ids = asset_cfg.joint_ids
-
-    qacc = asset.data.joint_acc[:, jnt_ids]
-    return qacc
+    _, v_local, has_ball, _ = _joint_q_v_layout(env, asset, asset_cfg.joint_ids)
+    if not has_ball:
+        return asset.data.joint_acc[:, asset_cfg.joint_ids]
+    return asset.data.joint_acc[:, v_local]
 
 
 def _act(
@@ -777,10 +984,14 @@ def _sites_pos(
     # (Not asset_cfg.site_ids: this function is also called directly during
     # event-term __init__, before the observation manager resolves site_ids,
     # and resolved ids can additionally collapse to slice(None).)
-    sites_pos = asset.data.site_pos_w[
-        :, asset.find_sites(asset_cfg.site_names[0])[0][0]
-    ]
-    return sites_pos
+    site_local_id = asset.find_sites(asset_cfg.site_names[0])[0][0]
+    try:
+        return asset.data.site_pos_w[:, site_local_id]
+    except AttributeError:
+        # mujoco_warp on MuJoCo 4.1 exposes site_xquat rather than site_xmat,
+        # which breaks mjlab's site_pose_w property when only position is needed.
+        global_site_id = asset.indexing.site_ids[site_local_id]
+        return asset.data.data.site_xpos[:, global_site_id]
 
 
 def _sites_pos_z(
@@ -1109,37 +1320,67 @@ def _pain_penalty(
     """
     asset = env.scene[asset_cfg.name]
     joint_ids = asset_cfg.joint_ids
-    qpos = asset.data.joint_pos[:, joint_ids]
-    limits = asset.data.joint_pos_limits[:, joint_ids, :]
+    _, _, has_ball, entries = _joint_q_v_layout(env, asset, joint_ids)
 
-    q_by_name = {name: qpos[:, i] for i, name in enumerate(_independent_joint_names)}
-    rot_soft_lo_deg, rot_soft_hi_deg = _shoulder_rot_soft_bounds_deg(
-        torch.rad2deg(q_by_name["shoulder_elv"]), torch.rad2deg(q_by_name["elv_angle"])
-    )
+    if not has_ball and all(
+        name in {e[1] for e in entries}
+        for name in ("elv_angle", "shoulder_elv", "shoulder_rot")
+    ):
+        qpos = asset.data.joint_pos[:, joint_ids]
+        limits = asset.data.joint_pos_limits[:, joint_ids, :]
+        names = [e[1] for e in entries]
+        q_by_name = {name: qpos[:, i] for i, name in enumerate(names)}
+        rot_soft_lo_deg, rot_soft_hi_deg = _shoulder_rot_soft_bounds_deg(
+            torch.rad2deg(q_by_name["shoulder_elv"]),
+            torch.rad2deg(q_by_name["elv_angle"]),
+        )
 
-    total = torch.zeros(qpos.shape[0], device=qpos.device, dtype=qpos.dtype)
-    for i, name in enumerate(_independent_joint_names):
-        q = qpos[:, i]
-        hard_lo, hard_hi = limits[:, i, 0], limits[:, i, 1]
-        if name == "shoulder_rot":
-            # Coupling-adjusted bounds (radians), computed above -- everything
-            # past this point is identical to the generic per-joint case.
-            soft_lo, soft_hi = (
-                torch.deg2rad(rot_soft_lo_deg),
-                torch.deg2rad(rot_soft_hi_deg),
-            )
-            v_hi = torch.clamp(q - soft_hi, min=0.0)
-            total = total + (v_hi / torch.clamp(hard_hi - soft_hi, min=1e-4)) ** 2
-            v_lo = torch.clamp(soft_lo - q, min=0.0)
-            total = total + (v_lo / torch.clamp(soft_lo - hard_lo, min=1e-4)) ** 2
-            continue
-        lo_buf, hi_buf = _PAIN_SOFT_LIMIT_BUFFERS[name]
-        if hi_buf is not None:
-            v_hi = torch.clamp(q - (hard_hi - hi_buf), min=0.0)
-            total = total + (v_hi / hi_buf) ** 2
-        if lo_buf is not None:
-            v_lo = torch.clamp((hard_lo + lo_buf) - q, min=0.0)
-            total = total + (v_lo / lo_buf) ** 2
+        total = torch.zeros(qpos.shape[0], device=qpos.device, dtype=qpos.dtype)
+        for i, name in enumerate(names):
+            q = qpos[:, i]
+            hard_lo, hard_hi = limits[:, i, 0], limits[:, i, 1]
+            if name == "shoulder_rot":
+                soft_lo, soft_hi = (
+                    torch.deg2rad(rot_soft_lo_deg),
+                    torch.deg2rad(rot_soft_hi_deg),
+                )
+                v_hi = torch.clamp(q - soft_hi, min=0.0)
+                total = total + (v_hi / torch.clamp(hard_hi - soft_hi, min=1e-4)) ** 2
+                v_lo = torch.clamp(soft_lo - q, min=0.0)
+                total = total + (v_lo / torch.clamp(soft_lo - hard_lo, min=1e-4)) ** 2
+                continue
+            lo_buf, hi_buf = _PAIN_SOFT_LIMIT_BUFFERS[name]
+            if hi_buf is not None:
+                v_hi = torch.clamp(q - (hard_hi - hi_buf), min=0.0)
+                total = total + (v_hi / hi_buf) ** 2
+            if lo_buf is not None:
+                v_lo = torch.clamp((hard_lo + lo_buf) - q, min=0.0)
+                total = total + (v_lo / lo_buf) ** 2
+    else:
+        full_q = asset.data.joint_pos
+        limits = asset.data.joint_pos_limits
+        total = torch.zeros(full_q.shape[0], device=full_q.device, dtype=full_q.dtype)
+        gh_buf = math.radians(80.0)
+        for j_local, name, is_ball, qs, qw, _, _ in entries:
+            hard_lo = limits[:, j_local, 0]
+            hard_hi = limits[:, j_local, 1]
+            if is_ball and name == "gh_joint_r":
+                w = torch.clamp(torch.abs(full_q[:, qs]), max=1.0)
+                cone_angle = 2.0 * torch.acos(w)
+                soft_hi = torch.clamp(hard_hi - gh_buf, min=0.1)
+                v_hi = torch.clamp(cone_angle - soft_hi, min=0.0)
+                total = total + (v_hi / torch.clamp(hard_hi - soft_hi, min=1e-4)) ** 2
+                continue
+            if is_ball or name not in _PAIN_SOFT_LIMIT_BUFFERS:
+                continue
+            q = full_q[:, qs]
+            lo_buf, hi_buf = _PAIN_SOFT_LIMIT_BUFFERS[name]
+            if hi_buf is not None:
+                v_hi = torch.clamp(q - (hard_hi - hi_buf), min=0.0)
+                total = total + (v_hi / hi_buf) ** 2
+            if lo_buf is not None:
+                v_lo = torch.clamp((hard_lo + lo_buf) - q, min=0.0)
+                total = total + (v_lo / lo_buf) ** 2
 
     # Curriculum coupling (CurriculumConfig.pain_relax_factor): CurriculumState
     # maintains a per-env scale in [0, 1] that relaxes this penalty for envs
@@ -1188,9 +1429,9 @@ def _pronation_reward(
     Quadratic in the shortfall, scaled so that full supination (-90 degrees) costs 1.
     """
     asset = env.scene[asset_cfg.name]
-    pro_sup = asset.data.joint_pos[:, asset_cfg.joint_ids][
-        :, _independent_joint_names.index("pro_sup")
-    ]
+    _, _, _, entries = _joint_q_v_layout(env, asset, asset_cfg.joint_ids)
+    pro_sup_qs = next(qs for _, name, _, qs, _, _, _ in entries if name == "pro_sup")
+    pro_sup = asset.data.joint_pos[:, pro_sup_qs]
     shortfall = torch.clamp(
         math.radians(_PRONATED_DEG) - pro_sup, min=0.0
     ) / math.radians(_PRONATED_DEG + 90.0)
@@ -1266,6 +1507,16 @@ class TaskEntity(Entity):
             ],
             device="cuda" if torch.cuda.is_available() else "cpu",
         )
+
+    def write_data_to_sim(self, env_ids: torch.Tensor | None = None) -> None:
+        if (
+            env_ids is not None
+            and self.is_actuated
+            and self._data.joint_pos_target.shape[1] != self._data.joint_pos.shape[1]
+        ):
+            self._apply_actuator_controls(env_ids)
+            return
+        super().write_data_to_sim(env_ids)
 
 
 # --------------------------------------------------------------------------- #
@@ -1569,7 +1820,8 @@ class CurriculumTargetSync(ManagerTermBase):
     """
 
     model_fields = ("body_pos",)
-    recompute = RecomputeLevel.set_const_0
+    if RecomputeLevel is not None:
+        recompute = RecomputeLevel.set_const_0
 
     def __init__(self, cfg, env) -> None:
         self._env = env
@@ -2157,9 +2409,10 @@ def _make_universal_env_cfg(config: Config, play: bool = False) -> ManagerBasedR
 
     global _OBS_PROPRIO_ENTITY_CFG
     ee_pos_name = config.env.task_config.reach_settings.ee_site
+    active_joint_names = _resolve_independent_joint_names(config.env.model_path)
     _OBS_PROPRIO_ENTITY_CFG = SceneEntityCfg(
         _UNIVERSAL_ENTITY_NAME,
-        joint_names=_independent_joint_names,
+        joint_names=active_joint_names,
         site_names=[ee_pos_name],
     )
 
@@ -2372,7 +2625,7 @@ def _make_universal_env_cfg(config: Config, play: bool = False) -> ManagerBasedR
     _joint_reset_events: dict = {}
     if _reset_type == "epsilon_uniform":
         _joint_reset_events["reset_joints"] = EventTermCfg(
-            func=event_fns.reset_joints_by_offset,
+            func=_reset_joints_by_offset,
             params={
                 "asset_cfg": _OBS_PROPRIO_ENTITY_CFG,
                 "position_range": (-0.1, 0.1),
@@ -2382,7 +2635,7 @@ def _make_universal_env_cfg(config: Config, play: bool = False) -> ManagerBasedR
         )
     elif _reset_type == "zero":
         _joint_reset_events["reset_joints"] = EventTermCfg(
-            func=event_fns.reset_joints_by_offset,
+            func=_reset_joints_by_offset,
             params={
                 "asset_cfg": _OBS_PROPRIO_ENTITY_CFG,
                 "position_range": (0, 0),

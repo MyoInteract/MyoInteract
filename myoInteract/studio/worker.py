@@ -533,13 +533,13 @@ def shown_joints(mj_model) -> list[int]:
     driven = {
         int(mj_model.eq_obj1id[e])
         for e in range(mj_model.neq)
-        if mj_model.eq_type[e] == mujoco.mjtEq.mjEQ_JOINT
+        if int(mj_model.eq_type[e]) == int(mujoco.mjtEq.mjEQ_JOINT)
     }
-    kinds = (mujoco.mjtJoint.mjJNT_HINGE, mujoco.mjtJoint.mjJNT_SLIDE)
+    kinds = (int(mujoco.mjtJoint.mjJNT_HINGE), int(mujoco.mjtJoint.mjJNT_SLIDE))
     return [
         j
         for j in range(mj_model.njnt)
-        if mj_model.jnt_type[j] in kinds
+        if int(mj_model.jnt_type[j]) in kinds
         and mj_model.jnt_limited[j]
         and j not in driven
         and mj_model.body_mocapid[mj_model.jnt_bodyid[j]] < 0
