@@ -49,15 +49,15 @@ _MYOARM_VARIANT_BY_MODEL_PATH = {
 _POINTING_HAND_DEG = {
     "mcp3_flexion_r": 80,
     "pm3_flexion_r": 90,
-    "md3_flexion": 60,
+    "md3_flexion_r": 60,
     "mcp4_flexion_r": 80,
-    "pm4_flexion": 90,
+    "pm4_flexion_r": 90,
     "md4_flexion_r": 60,
     "mcp5_flexion_r": 80,
     "pm5_flexion_r": 90,
     "md5_flexion_r": 60,
-    "cmc_flexion": -34,
-    "cmc_abduction": -10,
+    "cmc_flexion_r": -34,
+    "cmc_abduction_r": -10,
     "mp_flexion_r": -2,
     "ip_flexion_r": -40,
 }
@@ -68,8 +68,10 @@ def _pose_digits(spec: mujoco.MjSpec, degrees: dict[str, float]) -> None:
     """Bake joint angles of the digits into the bodies' rest poses (before the joints are removed)."""
     model = spec.copy().compile()
     data = mujoco.MjData(model)
+    valid_joints = {model.joint(i).name for i in range(model.njnt)}
     for name, deg in degrees.items():
-        data.qpos[model.jnt_qposadr[model.joint(name).id]] = np.radians(deg)
+        jname = name if name in valid_joints else name.removesuffix("_r")
+        data.qpos[model.jnt_qposadr[model.joint(jname).id]] = np.radians(deg)
     mujoco.mj_kinematics(model, data)
 
     def bodies(body):
@@ -123,6 +125,7 @@ _MYOARM_SITE_RENAMES = {
 # survive, matching exactly).
 _MYOARM_NOHAND_KEPT_MUSCLES = frozenset(
     {
+        # Legacy myo_sim (<=0.2.5) unsuffixed names
         "DELT1",
         "DELT2",
         "DELT3",
@@ -149,8 +152,128 @@ _MYOARM_NOHAND_KEPT_MUSCLES = frozenset(
         "BRD",
         "PT",
         "PQ",
+        # myo_sim >= 1.0.0rc2 _r-suffixed shoulder/girdle/arm names (43 muscles)
+        "DELT1_r",
+        "DELT2_r",
+        "DELT3_r",
+        "SUPSP1_r",
+        "SUPSP2_r",
+        "INFSP1_r",
+        "INFSP2_r",
+        "SUBSC1_r",
+        "SUBSC2_r",
+        "SUBSC3_r",
+        "TRAP1_r",
+        "TRAPocc_r",
+        "TRAP2_r",
+        "TRAP3_r",
+        "TRAP4_r",
+        "SERR1_r",
+        "SERR2_r",
+        "SERR3_r",
+        "RHOM1_r",
+        "RHOM2_r",
+        "LEVS1_r",
+        "LEVS2_r",
+        "PECMIN_r",
+        "TMIN_r",
+        "TMAJ_r",
+        "PECM1_r",
+        "PECM2_r",
+        "PECM3_r",
+        "LAT1_r",
+        "LAT2_r",
+        "LAT3_r",
+        "CORB_r",
+        "TRIlong_r",
+        "TRIlat_r",
+        "TRImed_r",
+        "ANC_r",
+        "SUP_r",
+        "BIClong_r",
+        "BICshort_r",
+        "BRA_r",
+        "BRD_r",
+        "PT_r",
+        "PQ_r",
     }
 )
+
+_TARGET_SHOULDER_MARKER_POS = np.array([-0.0068, -0.1747, 1.0257])
+
+
+def _delete_subtree_joints(spec: mujoco.MjSpec, body) -> None:
+    """Remove all joints under *body* (inclusive), making the subtree rigid."""
+    for joint in list(body.joints):
+        spec.delete(joint)
+    for child in body.bodies:
+        _delete_subtree_joints(spec, child)
+
+
+def _immobilize_digits_for_reach(
+    spec: mujoco.MjSpec, min_moment: float = 1e-10
+) -> None:
+    """Immobilize finger/thumb bodies and prune zero-moment-arm tendons/actuators.
+
+    Handles myo_sim >= 1.0.0rc2's fixed digit-limit/extensor-hood tendons and
+    joint/tendon equalities cleanly before compiling.
+    """
+    for root in _DIGIT_ROOTS:
+        _delete_subtree_joints(spec, spec.body(root))
+
+    remaining_joints = {j.name for j in spec.joints}
+    for tendon in list(spec.tendons):
+        refs_deleted_joint = any(
+            w.type == mujoco.mjtWrap.mjWRAP_JOINT and w.target not in remaining_joints
+            for w in tendon.path
+        )
+        if refs_deleted_joint or "node_" in tendon.name:
+            for act in list(spec.actuators):
+                if act.target == tendon.name:
+                    spec.delete(act)
+            spec.delete(tendon)
+
+    remaining_tendons = {t.name for t in spec.tendons}
+    for eq in list(spec.equalities):
+        if eq.type == mujoco.mjtEq.mjEQ_JOINT and (
+            eq.name1 not in remaining_joints
+            or (eq.name2 and eq.name2 not in remaining_joints)
+        ):
+            spec.delete(eq)
+        elif eq.type == mujoco.mjtEq.mjEQ_TENDON and (
+            eq.name1 not in remaining_tendons
+            or (eq.name2 and eq.name2 not in remaining_tendons)
+        ):
+            spec.delete(eq)
+
+    compiled = spec.copy().compile()
+    data = mujoco.MjData(compiled)
+    mujoco.mj_step(compiled, data, nstep=100)
+
+    j_tendon = np.empty((compiled.ntendon, compiled.nv))
+    mujoco.mju_sparse2dense(
+        j_tendon,
+        data.ten_J,
+        compiled.ten_J_rownnz,
+        compiled.ten_J_rowadr,
+        compiled.ten_J_colind,
+    )
+    pruned_tendons: set[str] = set()
+    for tendon in list(spec.tendons):
+        tid = compiled.tendon(tendon.name).id
+        if np.sum(np.abs(j_tendon[tid, :])) < min_moment:
+            for act in list(spec.actuators):
+                if act.target == tendon.name:
+                    spec.delete(act)
+            pruned_tendons.add(tendon.name)
+            spec.delete(tendon)
+
+    if pruned_tendons:
+        for eq in list(spec.equalities):
+            if eq.type == mujoco.mjtEq.mjEQ_TENDON and (
+                eq.name1 in pruned_tendons or eq.name2 in pruned_tendons
+            ):
+                spec.delete(eq)
 
 _myoarm_spec_cache: dict[str, mujoco.MjSpec] = {}
 
@@ -170,23 +293,11 @@ def _load_myoarm_r_based_spec(variant: str) -> mujoco.MjSpec:
 
     spec = myo_sim.load_spec("myoarm_r")
     if variant in ("reach", "pointing"):
-        # Same edit (and thus the same model) as the myoArmReach* envs; runs on the
-        # myo_sim `_r` names, before the renames below. It also adds a world-frame
-        # "IFtip_r_target" marker site the GUI does not want (it has its own targets).
-        # The pointing hand is posed first; the edit then makes the digits rigid as posed.
-        from myosuite.envs.myo.myoedits import edit_fn_arm_reaching
-
+        # Pose digits first for "pointing", then immobilize digits and prune
+        # zero-moment-arm intrinsic hand muscles/tendons.
         if variant == "pointing":
             _pose_digits(spec, _POINTING_HAND_DEG)
-        edit_fn_arm_reaching(spec)
-        # The marker's name differs between MyoSuite versions; newer edits also add their own "IFtip" copy,
-        # which would clash with IFtip_r's rename below. (Lookup by name misses sites the edit just added.)
-        names = {site.name for site in spec.sites}
-        for site in list(spec.sites):
-            if site.name in ("IFtip_r_target", "IFtip_target") or (
-                site.name == "IFtip" and "IFtip_r" in names
-            ):
-                spec.delete(site)
+        _immobilize_digits_for_reach(spec)
     if variant == "nohand":
         for actuator in list(spec.actuators):
             if actuator.name not in _MYOARM_NOHAND_KEPT_MUSCLES:
@@ -228,7 +339,12 @@ def _load_myoarm_r_based_spec(variant: str) -> mujoco.MjSpec:
     quat = np.zeros(4)
     mujoco.mju_euler2Quat(quat, [0.0, 0.0, 1.57], "xyz")
     root_body.quat = quat.tolist()
-    root_body.pos = [0.0821302244, -0.000105605942, 0.518801120]
+    root_body.pos = [0.0, 0.0, 0.0]
+    _probe_model = spec.copy().compile()
+    _probe_data = mujoco.MjData(_probe_model)
+    mujoco.mj_kinematics(_probe_model, _probe_data)
+    _sm_offset = _probe_data.site_xpos[_probe_model.site("R.Shoulder_marker").id]
+    root_body.pos = (_TARGET_SHOULDER_MARKER_POS - _sm_offset).tolist()
 
     # Re-add content myo_sim's registry doesn't provide at all: myoarm_universal_myointeract.xml's
     # own eye mesh/camera + 2 fixed viewpoint cameras + light. Cosmetic/rendering-only

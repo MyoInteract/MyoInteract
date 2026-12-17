@@ -709,18 +709,25 @@ def test_live_frames_end_with_the_muscle_activations_and_joint_angles() -> None:
     from myoInteract.studio.worker import live_frame, muscle_acts, shown_joints
 
     model = compile_base_model(BM_MODEL_MAP["MyoArm_nohand"][0])
-    assert [model.actuator(a).name.rsplit("/", 1)[-1] for a in muscle_acts(model)][
-        :3
-    ] == ["DELT1", "DELT2", "DELT3"]
+    act_names = [model.actuator(a).name.rsplit("/", 1)[-1] for a in muscle_acts(model)]
+    assert [n.removesuffix("_r") for n in act_names[:3]] == ["DELT1", "DELT2", "DELT3"]
     # the arm's own joints, not the shoulder joints coupled to them
     joints = [model.joint(j).name.rsplit("/", 1)[-1] for j in shown_joints(model)]
-    assert joints[:5] == [
-        "elv_angle",
-        "shoulder_elv",
-        "shoulder_rot",
-        "elbow_flexion",
-        "pro_sup",
-    ]
+    if "elv_angle" in joints:
+        assert joints[:5] == [
+            "elv_angle",
+            "shoulder_elv",
+            "shoulder_rot",
+            "elbow_flexion",
+            "pro_sup",
+        ]
+    else:
+        assert "elbow_flexion" in joints and "pro_sup" in joints
+        assert joints[:3] == [
+            "sternoclavicular_r2_r",
+            "sternoclavicular_r3_r",
+            "sternoclavicular_r1_r",
+        ]
     data = SimpleNamespace(
         xpos=torch.zeros(1, 2, 3),
         xquat=torch.zeros(1, 2, 4),

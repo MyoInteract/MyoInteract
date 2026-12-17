@@ -509,17 +509,35 @@ def add_torso_contact_sensor_to_spec(spec: mujoco.MjSpec) -> mujoco.MjSpec:
             if geom.name in _NATIVE_TORSO_COLL_GEOM_NAMES:
                 native_torso_geoms[geom.name] = (body, geom)
 
-    if len(native_torso_geoms) == len(_NATIVE_TORSO_COLL_GEOM_NAMES):
-        # MyoArm-lineage model: the torso shapes exist. They cannot carry the sensors themselves:
-        # the model pairs the upper arm with them explicitly (the shoulder rests against the torso),
-        # so a touch sensor on them reads a contact at every step. The sensors sit on copies of the
-        # four shapes instead, at the same place on a body of their own, invisible, and touched only
-        # by the geoms tagged below (forearm and hand, not the upper arm).
+    if {"thorax_coll1", "thorax_coll2", "thorax_coll3"} <= set(native_torso_geoms):
+        # MyoArm-lineage model: the torso shapes exist (myo_sim <= 0.2.5 ships
+        # thorax_coll0..3; myo_sim >= 1.0.0rc2 ships thorax_coll1..3). They cannot
+        # carry the sensors themselves: the model pairs the upper arm with them
+        # explicitly (the shoulder rests against the torso), so a touch sensor on
+        # them reads a contact at every step. The sensors sit on copies of the
+        # native shapes instead, at the same place on a body of their own, invisible,
+        # and touched only by the geoms tagged below (forearm and hand, not upper arm).
         compiled = spec.copy().compile()
         coll_body = thorax.add_body(name="torso_contact_coll_body")
         for geom_spec, native_name in zip(
             _TORSO_COLL_GEOMS, _NATIVE_TORSO_COLL_GEOM_NAMES
         ):
+            if native_name not in native_torso_geoms:
+                # Keep TORSO_CONTACT_SENSOR_NAMES intact with a zero-contact sensor.
+                site = coll_body.add_site(
+                    name=f"site_{geom_spec['name']}",
+                    type=mujoco.mjtGeom.mjGEOM_SPHERE,
+                    pos=[0.0, 0.0, 0.0],
+                    size=[1e-4, 1e-4, 1e-4],
+                    rgba=[0.8, 0.8, 0.8, 0.0],
+                )
+                spec.add_sensor(
+                    name=f"sensor_{geom_spec['name']}",
+                    type=mujoco.mjtSensor.mjSENS_TOUCH,
+                    objtype=mujoco.mjtObj.mjOBJ_SITE,
+                    objname=site.name,
+                )
+                continue
             body, geom = native_torso_geoms[native_name]
             if body.name != thorax.name:
                 raise ValueError(
